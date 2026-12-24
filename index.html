@@ -100,9 +100,10 @@ $('add').onclick=async()=>{const f=$('file').files[0],name=$('name').value.trim(
  if(!f||!name)return say('Choose a file and give it a name.');
  if(f.size>10e6)return say('That file is over 10 MB. Use a smaller copy.');
  try{const info=await seal(enc.encode(JSON.stringify({name,who:$('who').value.trim(),type:$('type').value,mime:f.type,file:f.name})));
-  await req(store('docs','readwrite').add({id:crypto.randomUUID(),info,file:await seal(await f.arrayBuffer())}));
+  const file=await seal(await f.arrayBuffer()); // encrypt first: the database closes a transaction during a wait
+  await req(store('docs','readwrite').add({id:crypto.randomUUID(),info,file}));
   $('file').value=$('name').value=$('who').value=$('pick').value='';$('name').hidden=true;say('Saved. Download a new backup when you finish.');load()}
- catch{say('Could not save. The device may be out of space.')}};
+ catch(e){say(e.name==='QuotaExceededError'?'Could not save. This device is out of space.':'Could not save ('+e.name+'). Please try again.')}};
 const pack=async b=>({iv:await b64(b.iv),data:await b64(b.data)}), unpack=b=>({iv:un64(b.iv),data:un64(b.data)});
 const deleted=async()=>await req(store('meta').get(2))||[];
 async function snapshot(){const all=await req(store('docs').getAll()),gone=await deleted(),out=[];

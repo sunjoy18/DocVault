@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:; connect-src 'none'">
+<title>Family Vault</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef3f1;--card:#fff;--ink:#10282a;--acc:#0b6b62;--line:#b9cbc7;--bad:#a5281b}
+@media(prefers-color-scheme:dark){:root{--bg:#0e2023;--card:#17302f;--ink:#e9f3f0;--acc:#5fd0bd;--line:#35534f;--bad:#ff9a8c}}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.5 "Atkinson Hyperlegible",Verdana,sans-serif}
+main{max-width:640px;margin:auto;padding:20px}
+input,select,button{font:inherit;box-sizing:border-box;width:100%;min-height:52px;margin:6px 0;padding:10px 14px;border-radius:10px;border:2px solid var(--line);background:var(--card);color:var(--ink)}
+button{background:var(--acc);border-color:var(--acc);color:var(--bg);font-weight:700;cursor:pointer}
+button.alt{background:none;color:var(--acc)}
+:focus-visible{outline:4px solid var(--acc);outline-offset:2px}
+ul{list-style:none;padding:0}li{border-top:2px solid var(--line);padding:12px 0}
+.row{display:flex;gap:8px}[hidden]{display:none!important}
+#msg{color:var(--bad);font-weight:700;position:sticky;top:0;background:var(--bg)}
+img{max-width:100%}
+</style>
+</head>
+<body>
+<main>
+<h1>Family Vault</h1>
+<p id="msg" role="status"></p>
+
+<section id="lock">
+<p id="hint"></p>
+<input id="pw" type="password" placeholder="Family passphrase" aria-label="Family passphrase">
+<input id="pw2" type="password" placeholder="Type it again" aria-label="Type passphrase again">
+<button id="go">Open vault</button>
+<label id="restoreBox">Or restore from a backup file<input id="restore" type="file" accept=".vault"></label>
+</section>
+
+<section id="app" hidden>
+<input id="q" type="search" placeholder="Search: aadhaar, mum, insurance…" aria-label="Search documents">
+<ul id="list"></ul>
+<div id="view" hidden></div>
+<h2>Add a document</h2>
+<input id="file" type="file" aria-label="Choose a photo or PDF" accept="image/*,application/pdf">
+<select id="pick" aria-label="Document name"><option value="">Choose document name<option>Aadhaar<option>PAN<option>Voter ID<option>Photo<option>Passbook<option>Signature<option value="other">Other (type a name)</select>
+<input id="name" placeholder="Type the name, e.g. Passport" aria-label="Type document name" hidden>
+<input id="who" placeholder="Whose is it? e.g. Dad" aria-label="Whose document">
+<select id="type" aria-label="Type"><option>ID<option>Medical<option>School<option>Money and insurance<option>Property<option>Other</select>
+<button id="add">Save document</button>
+<h2>Keep it safe</h2>
+<button id="backup" class="alt">Download backup</button>
+<button id="lockBtn" class="alt">Lock vault</button>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id), enc=new TextEncoder(), dec=new TextDecoder();
+let db,key,meta,docs=[],url,timer;
+const say=t=>$('msg').textContent=t;
+const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+const store=(s,m='readonly')=>db.transaction(s,m).objectStore(s);
+const b64=u=>new Promise(ok=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]);r.readAsDataURL(new Blob([u]))});
+const un64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function seal(data){const iv=crypto.getRandomValues(new Uint8Array(12));return{iv,data:new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,data))}}
+const open_=b=>crypto.subtle.decrypt({name:'AES-GCM',iv:b.iv},key,b.data);
+async function derive(pw,salt){const k=await crypto.subtle.importKey('raw',enc.encode(pw),'PBKDF2',false,['deriveKey']);
+ return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},k,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+function setup(){const fresh=!meta;$('pw2').hidden=$('restoreBox').hidden=!fresh;
+ $('go').textContent=fresh?'Create vault':'Open vault';
+ $('hint').textContent=fresh?'Choose a passphrase of 4 or more words. Write it down and keep it safe. If it is lost, nobody can recover your documents.':'Enter the family passphrase.'}
+$('go').onclick=async()=>{const pw=$('pw').value;say('');
+ if(!meta&&(pw.length<12||pw!==$('pw2').value))return say('Use at least 12 characters, typed the same both times.');
+ say('Please wait…');
+ try{if(meta){key=await derive(pw,meta.salt);await open_(meta.check)}
+ else{const salt=crypto.getRandomValues(new Uint8Array(16));key=await derive(pw,salt);meta={salt,check:await seal(enc.encode('ok'))};await req(store('meta','readwrite').put(meta,1));navigator.storage?.persist?.()}
+ }catch{key=null;return say('That did not open the vault. Check the passphrase.')}
+ $('pw').value=$('pw2').value='';say('');$('lock').hidden=true;$('app').hidden=false;bump();load()};
+$('pw').onkeydown=$('pw2').onkeydown=e=>{if(e.key==='Enter')$('go').click()};
+async function load(){const all=await req(store('docs').getAll());docs=[];
+ for(const d of all)docs.push({...d,info:JSON.parse(dec.decode(await open_(d.info)))});render()}
+function btn(text,fn,cls=''){const b=document.createElement('button');b.textContent=text;b.className=cls;b.onclick=fn;return b}
+function render(){const q=$('q').value.toLowerCase();$('list').textContent='';
+ const hits=docs.filter(d=>[d.info.name,d.info.who,d.info.type].join(' ').toLowerCase().includes(q));
+ for(const d of hits){const li=document.createElement('li'),p=document.createElement('div'),row=document.createElement('div');
+  p.textContent=`${d.info.name} (${d.info.who||'Family'}, ${d.info.type})`;row.className='row';
+  row.append(btn('View',()=>show(d)),btn('Delete',async e=>{const b=e.target;if(b.textContent==='Delete')return b.textContent='Tap again to delete';await req(store('docs','readwrite').delete(d.id));load()},'alt'));
+  li.append(p,row);$('list').append(li)}
+ if(!hits.length)$('list').textContent=docs.length?'Nothing matches. Try another word.':'No documents yet. Add your first one below.'}
+$('q').oninput=render;
+function closeView(){if(url)URL.revokeObjectURL(url);url=null;$('view').textContent='';$('view').hidden=true}
+async function show(d){closeView();const safe=/^(image\/(jpeg|png|webp|gif|heic)|application\/pdf)$/.test(d.info.mime)?d.info.mime:'application/octet-stream';
+ url=URL.createObjectURL(new Blob([await open_(d.file)],{type:safe}));
+ const a=document.createElement('a');a.href=url;a.download=d.info.file;a.textContent='Save a copy to this device';
+ $('view').hidden=false;$('view').append(btn('Close',closeView,'alt'),a);
+ if(safe.startsWith('image/')){const i=new Image();i.src=url;i.alt=d.info.name;$('view').append(i)}
+ $('view').scrollIntoView()}
+$('pick').onchange=()=>{const v=$('pick').value,o=v==='other';$('name').hidden=!o;$('name').value=o?'':v};
+$('add').onclick=async()=>{const f=$('file').files[0],name=$('name').value.trim();
+ if(!f||!name)return say('Choose a file and give it a name.');
+ if(f.size>10e6)return say('That file is over 10 MB. Use a smaller copy.');
+ try{const info=await seal(enc.encode(JSON.stringify({name,who:$('who').value.trim(),type:$('type').value,mime:f.type,file:f.name})));
+  await req(store('docs','readwrite').add({id:crypto.randomUUID(),info,file:await seal(await f.arrayBuffer())}));
+  $('file').value=$('name').value=$('who').value=$('pick').value='';$('name').hidden=true;say('Saved. Download a new backup when you finish.');load()}
+ catch{say('Could not save. The device may be out of space.')}};
+const pack=async b=>({iv:await b64(b.iv),data:await b64(b.data)}), unpack=b=>({iv:un64(b.iv),data:un64(b.data)});
+$('backup').onclick=async()=>{const all=await req(store('docs').getAll()),out=[];
+ for(const d of all)out.push({id:d.id,info:await pack(d.info),file:await pack(d.file)});
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({salt:await b64(meta.salt),check:await pack(meta.check),docs:out})]));
+ a.download=`family-${new Date().toISOString().slice(0,10)}.vault`;a.click()};
+$('restore').onchange=async e=>{try{const j=JSON.parse(await e.target.files[0].text());
+ const m={salt:un64(j.salt),check:unpack(j.check)},items=j.docs.map(d=>({id:d.id,info:unpack(d.info),file:unpack(d.file)}));
+ const t=db.transaction(['meta','docs'],'readwrite');t.objectStore('docs').clear();items.forEach(d=>t.objectStore('docs').put(d));t.objectStore('meta').put(m,1);
+ t.oncomplete=()=>{meta=m;setup();say('Backup restored. Enter its passphrase.')};t.onerror=()=>say('Restore failed.')}
+ catch{say('That is not a vault backup file.')}};
+const lock=()=>location.reload();
+function bump(){clearTimeout(timer);if(key)timer=setTimeout(lock,3e5)}
+['click','keydown','touchstart','input'].forEach(n=>addEventListener(n,bump));
+$('lockBtn').onclick=lock;
+const o=indexedDB.open('familyVault',1);
+o.onupgradeneeded=()=>{o.result.createObjectStore('meta');o.result.createObjectStore('docs',{keyPath:'id'})};
+o.onsuccess=async()=>{db=o.result;meta=await req(store('meta').get(1));setup()};
+o.onerror=()=>say('This browser cannot store files. Turn off private browsing.');
+</script>
+</body>
+</html>

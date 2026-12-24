@@ -31,7 +31,7 @@ Open the same link, choose your backup file under **restore**, then enter the pa
 2. Enable the **Google Drive API**.
 3. In **Google Auth Platform**, fill in the app name and email, choose **External**, add the scope `drive.appdata`, and publish the app (or add your Google account as a test user).
 4. Under **Clients**, create a **Web application** client. In **Authorized JavaScript origins** add your site, e.g. `https://sunjoy18.github.io` (no repository name, no slash).
-5. Paste the client ID into `CLIENT_ID=''` in `index.html`, then commit the change.
+5. In the app, open **Google Drive settings** and paste the client ID (once on each phone).
 
 **Use:** tap **Sync with Google Drive** after adding or deleting. On a new phone, tap **Get vault from Google Drive** first. Everyone uses the same family Google account and passphrase.
 

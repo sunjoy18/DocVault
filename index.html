@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://accounts.google.com/gsi/client; style-src 'unsafe-inline'; img-src blob:; connect-src https://www.googleapis.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/">
 <title>Family Vault</title>
 <style>
@@ -16,47 +16,60 @@ button.alt{background:none;color:var(--acc)}
 :focus-visible{outline:4px solid var(--acc);outline-offset:2px}
 ul{list-style:none;padding:0}li{border-top:2px solid var(--line);padding:12px 0}
 .row{display:flex;gap:8px}[hidden]{display:none!important}
-#msg{color:var(--bad);font-weight:700;position:sticky;top:0;background:var(--bg)}
-img{max-width:100%}
+.msg{color:var(--bad);font-weight:700}img{max-width:100%}
+header{display:flex;justify-content:space-between;align-items:center;gap:8px}header button{width:auto}h1{margin:0;font-size:1.5rem}h2{font-size:1.2rem;margin:20px 0 4px}
+.head{display:flex;justify-content:space-between;align-items:center}.head button{width:auto;min-height:44px}
+.rail{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:8px}
+.doc{flex:0 0 150px;min-height:110px;scroll-snap-align:start;text-align:left;background:var(--card);color:var(--ink);border-color:var(--line)}.doc small{display:block;font-weight:400}
+dialog{box-sizing:border-box;width:min(100%,560px);max-width:100%;max-height:90vh;border:2px solid var(--line);border-radius:16px;background:var(--bg);color:var(--ink);padding:16px}
+dialog::backdrop{background:#0008}
+@media(max-width:600px){dialog{margin:auto 0 0;border-radius:16px 16px 0 0;padding-bottom:calc(16px + env(safe-area-inset-bottom))}}
 </style>
 </head>
 <body>
 <main>
-<h1>Family Vault</h1>
-<p id="msg" role="status"></p>
-
+<header><h1>Family Vault</h1><button id="menuBtn" class="alt" aria-label="Menu" hidden>☰ Menu</button></header>
+<p class="msg" role="status"></p>
 <section id="lock">
 <p id="hint"></p>
 <input id="pw" type="password" placeholder="Family passphrase" aria-label="Family passphrase">
 <input id="pw2" type="password" placeholder="Type it again" aria-label="Type passphrase again">
 <button id="go">Open vault</button>
 <button id="pull" class="alt" hidden>Get vault from Google Drive</button>
+<button id="driveSetup" class="alt">Set up Google Drive</button>
 <label id="restoreBox">Or restore from a backup file<input id="restore" type="file" accept=".vault"></label>
 </section>
-
 <section id="app" hidden>
-<input id="q" type="search" placeholder="Search: aadhaar, mum, insurance…" aria-label="Search documents">
-<ul id="list"></ul>
-<div id="view" hidden></div>
-<h2>Add a document</h2>
+<button id="addBtn">+ Add document</button>
+<input id="q" type="search" placeholder="Search: PAN, Mum, insurance…" aria-label="Search documents">
+<div id="list"></div>
+</section>
+<dialog id="addBox"><h2>Add a document</h2><p class="msg"></p>
 <input id="file" type="file" aria-label="Choose a photo or PDF" accept="image/*,application/pdf">
 <select id="pick" aria-label="Document name"><option value="">Choose document name<option>Aadhaar<option>PAN<option>Voter ID<option>Photo<option>Passbook<option>Signature<option value="other">Other (type a name)</select>
-<input id="name" placeholder="Type the name, e.g. Passport" aria-label="Type document name" hidden>
-<input id="who" placeholder="Whose is it? e.g. Dad" aria-label="Whose document">
+<input id="name" placeholder="Type the name" aria-label="Type document name" hidden>
+<input id="who" list="people" placeholder="Whose is it? e.g. Dad" aria-label="Whose document"><datalist id="people"></datalist>
 <select id="type" aria-label="Type"><option>ID<option>Medical<option>School<option>Money and insurance<option>Property<option>Other</select>
-<button id="add">Save document</button>
-<h2>Keep it safe</h2>
-<button id="sync" hidden>Sync with Google Drive</button>
+<button id="add">Save document</button><button class="alt close">Close</button></dialog>
+<dialog id="view"><h2 id="title"></h2><p class="msg"></p><div id="preview"></div>
+<button id="share">Share</button><button id="down">Download</button><button id="del" class="alt">Delete</button><button class="alt close">Close</button></dialog>
+<dialog id="menu"><h2>Menu</h2><p class="msg"></p>
+<button id="sync">Sync with Google Drive</button>
+<button id="driveBtn" class="alt">Google Drive settings</button>
 <button id="backup" class="alt">Download backup</button>
-<button id="lockBtn" class="alt">Lock vault</button>
-</section>
+<button id="lockBtn" class="alt">Lock vault</button><button class="alt close">Close</button></dialog>
+<dialog id="drive"><h2>Google Drive</h2><p class="msg"></p>
+<p>Paste your Google client ID (see the README). You choose the Google account when you sync.</p>
+<input id="cid" placeholder="…apps.googleusercontent.com" aria-label="Google client ID">
+<button id="cidSave">Save</button><button id="switch" class="alt">Use a different Google account</button><button class="alt close">Close</button></dialog>
 </main>
 <script src="https://accounts.google.com/gsi/client" async></script>
 <script>
-const CLIENT_ID=''; // paste your Google OAuth client ID between the quotes
+const DEFAULT_CLIENT_ID=''; // optional: paste a client ID here to set it for every phone
+let CLIENT_ID=DEFAULT_CLIENT_ID;try{CLIENT_ID=localStorage.getItem('clientId')||DEFAULT_CLIENT_ID}catch{}
 const $=id=>document.getElementById(id), enc=new TextEncoder(), dec=new TextDecoder();
 let db,key,meta,docs=[],url,timer;
-const say=t=>$('msg').textContent=t;
+const say=t=>document.querySelectorAll('.msg').forEach(e=>e.textContent=t);
 const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 const store=(s,m='readonly')=>db.transaction(s,m).objectStore(s);
 const b64=u=>new Promise(ok=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]);r.readAsDataURL(new Blob([u]))});
@@ -66,7 +79,7 @@ const open_=b=>crypto.subtle.decrypt({name:'AES-GCM',iv:b.iv},key,b.data);
 async function derive(pw,salt){const k=await crypto.subtle.importKey('raw',enc.encode(pw),'PBKDF2',false,['deriveKey']);
  return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},k,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
 function setup(){const fresh=!meta;$('pw2').hidden=$('restoreBox').hidden=!fresh;
- $('sync').hidden=!CLIENT_ID;$('pull').hidden=!CLIENT_ID||!fresh;
+ $('pull').hidden=!CLIENT_ID||!fresh;
  $('go').textContent=fresh?'Create vault':'Open vault';
  $('hint').textContent=fresh?'Choose a passphrase of 4 or more words. Write it down and keep it safe. If it is lost, nobody can recover your documents.':'Enter the family passphrase.'}
 $('go').onclick=async()=>{const pw=$('pw').value;say('');
@@ -75,26 +88,46 @@ $('go').onclick=async()=>{const pw=$('pw').value;say('');
  try{if(meta){key=await derive(pw,meta.salt);await open_(meta.check)}
  else{const salt=crypto.getRandomValues(new Uint8Array(16));key=await derive(pw,salt);meta={salt,check:await seal(enc.encode('ok'))};await req(store('meta','readwrite').put(meta,1));navigator.storage?.persist?.()}
  }catch{key=null;return say('That did not open the vault. Check the passphrase.')}
- $('pw').value=$('pw2').value='';say('');$('lock').hidden=true;$('app').hidden=false;bump();load()};
+ $('pw').value=$('pw2').value='';say('');$('lock').hidden=true;$('app').hidden=$('menuBtn').hidden=false;bump();load()};
 $('pw').onkeydown=$('pw2').onkeydown=e=>{if(e.key==='Enter')$('go').click()};
 async function load(){const all=await req(store('docs').getAll());docs=[];
  for(const d of all)docs.push({...d,info:JSON.parse(dec.decode(await open_(d.info)))});render()}
 function btn(text,fn,cls=''){const b=document.createElement('button');b.textContent=text;b.className=cls;b.onclick=fn;return b}
-function render(){const q=$('q').value.toLowerCase();$('list').textContent='';
- const hits=docs.filter(d=>[d.info.name,d.info.who,d.info.type].join(' ').toLowerCase().includes(q));
- for(const d of hits){const li=document.createElement('li'),p=document.createElement('div'),row=document.createElement('div');
-  p.textContent=`${d.info.name} (${d.info.who||'Family'}, ${d.info.type})`;row.className='row';
-  row.append(btn('View',()=>show(d)),btn('Delete',async e=>{const b=e.target;if(b.textContent==='Delete')return b.textContent='Tap again to delete';const gone=await deleted();await req(store('meta','readwrite').put([...gone,d.id],2));await req(store('docs','readwrite').delete(d.id));say('Deleted. Sync to remove it from other phones.');load()},'alt'));
-  li.append(p,row);$('list').append(li)}
- if(!hits.length)$('list').textContent=docs.length?'Nothing matches. Try another word.':'No documents yet. Add your first one below.'}
+const el=(tag,cls,text='')=>{const e=document.createElement(tag);e.className=cls;e.textContent=text;return e};
+const person=d=>d.info.who.trim()||'Family';
+function render(){const q=$('q').value.toLowerCase(),groups=new Map();$('list').textContent='';
+ for(const d of docs){if(![d.info.name,person(d),d.info.type].join(' ').toLowerCase().includes(q))continue;
+  const k=person(d).toLowerCase();if(!groups.has(k))groups.set(k,[]);groups.get(k).push(d)}
+ for(const k of [...groups.keys()].sort()){const g=groups.get(k),head=el('div','head'),rail=el('div','rail');
+  head.append(el('h2','',`${person(g[0])} (${g.length})`),btn('Share / download',()=>openDocs(g),'alt'));
+  for(const d of g){const c=btn(d.info.name,()=>openDocs([d]),'doc');c.append(el('small','',d.info.type));rail.append(c)}
+  $('list').append(head,rail)}
+ if(!groups.size)$('list').textContent=docs.length?'Nothing matches. Try another word.':'No documents yet. Tap "Add document".';
+ $('people').textContent='';for(const n of new Set(docs.map(person))){const o=el('option','');o.value=n;$('people').append(o)}}
 $('q').oninput=render;
-function closeView(){if(url)URL.revokeObjectURL(url);url=null;$('view').textContent='';$('view').hidden=true}
-async function show(d){closeView();const safe=/^(image\/(jpeg|png|webp|gif|heic)|application\/pdf)$/.test(d.info.mime)?d.info.mime:'application/octet-stream';
- url=URL.createObjectURL(new Blob([await open_(d.file)],{type:safe}));
- const a=document.createElement('a');a.href=url;a.download=d.info.file;a.textContent='Save a copy to this device';
- $('view').hidden=false;$('view').append(btn('Close',closeView,'alt'),a);
- if(safe.startsWith('image/')){const i=new Image();i.src=url;i.alt=d.info.name;$('view').append(i)}
- $('view').scrollIntoView()}
+let chosen=[],files=[],turn=0;
+function closeView(){turn++;if(url)URL.revokeObjectURL(url);url=null;files=[];$('preview').textContent=''}
+async function openDocs(list){closeView();say('');const mine=turn;chosen=list;const one=list.length===1;
+ $('title').textContent=one?`${list[0].info.name}, ${person(list[0])}`:`${person(list[0])}: ${list.length} documents`;
+ $('share').disabled=$('down').disabled=true;$('del').hidden=!one;$('del').textContent='Delete';$('view').showModal();
+ const out=[];for(const d of list){const mime=/^(image\/(jpeg|png|webp|gif|heic)|application\/pdf)$/.test(d.info.mime)?d.info.mime:'application/octet-stream';
+  const ext=(d.info.file.match(/\.\w+$/)||[''])[0];
+  out.push(new File([await open_(d.file)],`${person(d)}-${d.info.name}${out.length?'-'+(out.length+1):''}${ext}`.replace(/[\\/:*?"<>|]/g,'_'),{type:mime}))}
+ if(mine!==turn)return;files=out;$('share').disabled=$('down').disabled=false;
+ if(one&&files[0].type.startsWith('image/')){url=URL.createObjectURL(files[0]);const i=new Image();i.src=url;i.alt=list[0].info.name;$('preview').append(i)}
+ else for(const f of files)$('preview').append(el('p','',f.name))}
+$('view').onclose=closeView;
+$('share').onclick=async()=>{if(!navigator.canShare?.({files}))return say('This browser cannot share these files. Use Download.');
+ try{await navigator.share({files})}catch(e){if(e.name!=='AbortError')say('Sharing failed. Use Download.')}};
+$('down').onclick=async()=>{for(const f of files){const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();await new Promise(r=>setTimeout(r,500))}say('Downloaded. These copies are not encrypted.')};
+$('del').onclick=async()=>{if($('del').textContent==='Delete')return $('del').textContent='Tap again to delete';
+ const id=chosen[0].id,gone=await deleted();await req(store('meta','readwrite').put([...gone,id],2));await req(store('docs','readwrite').delete(id));$('view').close();await load();say('Deleted. Sync to remove it from other phones.')};
+$('addBtn').onclick=()=>{say('');$('addBox').showModal()};
+$('menuBtn').onclick=()=>{say('');$('menu').showModal()};
+$('driveBtn').onclick=$('driveSetup').onclick=()=>{say('');$('menu').close();$('cid').value=CLIENT_ID;$('drive').showModal()};
+$('cidSave').onclick=()=>{CLIENT_ID=$('cid').value.trim();try{localStorage.setItem('clientId',CLIENT_ID)}catch{}expires=0;setup();say(CLIENT_ID?'Saved.':'Google Drive is off.')};
+$('switch').onclick=()=>{expires=0;say('You will be asked to choose an account next time.')};
+document.querySelectorAll('.close').forEach(b=>b.onclick=()=>b.closest('dialog').close());
 $('pick').onchange=()=>{const v=$('pick').value,o=v==='other';$('name').hidden=!o;$('name').value=o?'':v};
 $('add').onclick=async()=>{const f=$('file').files[0],name=$('name').value.trim();
  if(!f||!name)return say('Choose a file and give it a name.');
@@ -102,7 +135,7 @@ $('add').onclick=async()=>{const f=$('file').files[0],name=$('name').value.trim(
  try{const info=await seal(enc.encode(JSON.stringify({name,who:$('who').value.trim(),type:$('type').value,mime:f.type,file:f.name})));
   const file=await seal(await f.arrayBuffer()); // encrypt first: the database closes a transaction during a wait
   await req(store('docs','readwrite').add({id:crypto.randomUUID(),info,file}));
-  $('file').value=$('name').value=$('who').value=$('pick').value='';$('name').hidden=true;say('Saved. Download a new backup when you finish.');load()}
+  $('file').value=$('name').value=$('who').value=$('pick').value='';$('name').hidden=true;$('addBox').close();await load();say('Saved.')}
  catch(e){say(e.name==='QuotaExceededError'?'Could not save. This device is out of space.':'Could not save ('+e.name+'). Please try again.')}};
 const pack=async b=>({iv:await b64(b.iv),data:await b64(b.data)}), unpack=b=>({iv:un64(b.iv),data:un64(b.data)});
 const deleted=async()=>await req(store('meta').get(2))||[];
@@ -121,14 +154,14 @@ $('restore').onchange=async e=>{try{await restore(JSON.parse(await e.target.file
 let token,expires=0;
 function signIn(){if(Date.now()<expires)return Promise.resolve();
  return new Promise((ok,no)=>google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:'https://www.googleapis.com/auth/drive.appdata',
-  callback:r=>{if(r.error)return no(r);token=r.access_token;expires=Date.now()+(r.expires_in-60)*1000;ok()},error_callback:no}).requestAccessToken())}
+  callback:r=>{if(r.error)return no(r);token=r.access_token;expires=Date.now()+(r.expires_in-60)*1000;ok()},error_callback:no}).requestAccessToken({prompt:'select_account'}))}
 async function api(u,o={}){const r=await fetch(u,{...o,headers:{...o.headers,Authorization:'Bearer '+token}});if(!r.ok)throw Error(r.status);return r}
 const API='https://www.googleapis.com/drive/v3/files',UP='https://www.googleapis.com/upload/drive/v3/files';
 async function remote(){const f=(await(await api(API+"?spaces=appDataFolder&orderBy=createdTime&fields=files(id)&q="+encodeURIComponent("name='family.vault'"))).json()).files[0];
  return f?{id:f.id,json:await(await api(`${API}/${f.id}?alt=media`)).json()}:{}}
 async function upload(id,blob){const r=await api(UP+(id?'/'+id:'')+'?uploadType=resumable',{method:id?'PATCH':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(id?{}:{name:'family.vault',parents:['appDataFolder']})});
  await api(r.headers.get('Location'),{method:'PUT',body:blob})}
-$('sync').onclick=async()=>{try{await signIn();say('Syncing… keep this page open.');const {id,json}=await remote();
+$('sync').onclick=async()=>{if(!CLIENT_ID)return say('First open Google Drive settings and add your client ID.');try{await signIn();say('Syncing… keep this page open.');const {id,json}=await remote();
   if(json){if(json.salt!==await b64(meta.salt))return say('Drive holds a different vault. On a new phone, use "Get vault from Google Drive" before creating one.');
    const gone=[...new Set([...await deleted(),...(json.deleted||[])])];await write(meta,items(json),gone,false)}
   await upload(id,await snapshot());await load();say('Synced with Google Drive.')}

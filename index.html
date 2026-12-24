@@ -58,7 +58,7 @@ dialog::backdrop{background:#0008}
 <button id="lockBtn" class="alt">Lock vault</button><button class="alt close">Close</button></dialog>
 </main>
 <script>
-const SYNC_URL=''; // paste your Apps Script web app URL (ends with /exec)
+const SYNC_URL='https://script.google.com/macros/s/AKfycbx67eAuur7i8hMcEs1M867wxTSe4LL4CzEG4iKl7ajAkP0pPghGhjqZ8fY9Ak1Zbe6rUA/exec'; // paste your Apps Script web app URL (ends with /exec)
 const $=id=>document.getElementById(id), enc=new TextEncoder(), dec=new TextDecoder();
 let db,key,meta,docs=[],url,timer;
 const say=t=>document.querySelectorAll('.msg').forEach(e=>e.textContent=t);

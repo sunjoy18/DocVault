@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://accounts.google.com/gsi/client; style-src 'unsafe-inline'; img-src blob:; connect-src https://www.googleapis.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:; connect-src https://script.google.com https://script.googleusercontent.com">
 <title>Family Vault</title>
 <style>
 :root{color-scheme:light dark;--bg:#eef3f1;--card:#fff;--ink:#10282a;--acc:#0b6b62;--line:#b9cbc7;--bad:#a5281b}
@@ -32,11 +32,10 @@ dialog::backdrop{background:#0008}
 <p class="msg" role="status"></p>
 <section id="lock">
 <p id="hint"></p>
+<input id="vn" placeholder="Vault name" aria-label="Vault name" autocapitalize="none">
 <input id="pw" type="password" placeholder="Family passphrase" aria-label="Family passphrase">
 <input id="pw2" type="password" placeholder="Type it again" aria-label="Type passphrase again">
 <button id="go">Open vault</button>
-<button id="pull" class="alt" hidden>Get vault from Google Drive</button>
-<button id="driveSetup" class="alt">Set up Google Drive</button>
 <label id="restoreBox">Or restore from a backup file<input id="restore" type="file" accept=".vault"></label>
 </section>
 <section id="app" hidden>
@@ -54,19 +53,12 @@ dialog::backdrop{background:#0008}
 <dialog id="view"><h2 id="title"></h2><p class="msg"></p><div id="preview"></div>
 <button id="share">Share</button><button id="down">Download</button><button id="del" class="alt">Delete</button><button class="alt close">Close</button></dialog>
 <dialog id="menu"><h2>Menu</h2><p class="msg"></p>
-<button id="sync">Sync with Google Drive</button>
-<button id="driveBtn" class="alt">Google Drive settings</button>
+<button id="sync">Sync now</button>
 <button id="backup" class="alt">Download backup</button>
 <button id="lockBtn" class="alt">Lock vault</button><button class="alt close">Close</button></dialog>
-<dialog id="drive"><h2>Google Drive</h2><p class="msg"></p>
-<p>Paste your Google client ID (see the README). You choose the Google account when you sync.</p>
-<input id="cid" placeholder="…apps.googleusercontent.com" aria-label="Google client ID">
-<button id="cidSave">Save</button><button id="switch" class="alt">Use a different Google account</button><button class="alt close">Close</button></dialog>
 </main>
-<script src="https://accounts.google.com/gsi/client" async></script>
 <script>
-const DEFAULT_CLIENT_ID=''; // optional: paste a client ID here to set it for every phone
-let CLIENT_ID=DEFAULT_CLIENT_ID;try{CLIENT_ID=localStorage.getItem('clientId')||DEFAULT_CLIENT_ID}catch{}
+const SYNC_URL=''; // paste your Apps Script web app URL (ends with /exec)
 const $=id=>document.getElementById(id), enc=new TextEncoder(), dec=new TextDecoder();
 let db,key,meta,docs=[],url,timer;
 const say=t=>document.querySelectorAll('.msg').forEach(e=>e.textContent=t);
@@ -79,16 +71,25 @@ const open_=b=>crypto.subtle.decrypt({name:'AES-GCM',iv:b.iv},key,b.data);
 async function derive(pw,salt){const k=await crypto.subtle.importKey('raw',enc.encode(pw),'PBKDF2',false,['deriveKey']);
  return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},k,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
 function setup(){const fresh=!meta;$('pw2').hidden=$('restoreBox').hidden=!fresh;
- $('pull').hidden=!CLIENT_ID||!fresh;
+ try{$('vn').value=$('vn').value||localStorage.getItem('vaultName')||''}catch{}
  $('go').textContent=fresh?'Create vault':'Open vault';
  $('hint').textContent=fresh?'Choose a passphrase of 4 or more words. Write it down and keep it safe. If it is lost, nobody can recover your documents.':'Enter the family passphrase.'}
-$('go').onclick=async()=>{const pw=$('pw').value;say('');
- if(!meta&&(pw.length<12||pw!==$('pw2').value))return say('Use at least 12 characters, typed the same both times.');
- say('Please wait…');
- try{if(meta){key=await derive(pw,meta.salt);await open_(meta.check)}
- else{const salt=crypto.getRandomValues(new Uint8Array(16));key=await derive(pw,salt);meta={salt,check:await seal(enc.encode('ok'))};await req(store('meta','readwrite').put(meta,1));navigator.storage?.persist?.()}
- }catch{key=null;return say('That did not open the vault. Check the passphrase.')}
- $('pw').value=$('pw2').value='';say('');$('lock').hidden=true;$('app').hidden=$('menuBtn').hidden=false;bump();load()};
+let vault='',pass='';
+async function makeToken(name,pw){const k=await crypto.subtle.importKey('raw',enc.encode(pw),'PBKDF2',false,['deriveBits']);
+ return b64(await crypto.subtle.deriveBits({name:'PBKDF2',salt:enc.encode('familyvault-sync:'+name),iterations:600000,hash:'SHA-256'},k,256))}
+async function call(body){const r=await(await fetch(SYNC_URL,{method:'POST',body:JSON.stringify({name:vault,token:pass,...body})})).json();if(r.error)throw Error(r.error);return r}
+$('go').onclick=async()=>{const pw=$('pw').value,name=$('vn').value.trim().toLowerCase(),fresh=!meta;say('');
+ if(SYNC_URL&&!name)return say('Type your vault name.');
+ if(fresh&&(pw.length<12||pw!==$('pw2').value))return say('Use at least 12 characters, typed the same both times.');
+ say('Please wait…');$('go').disabled=true;
+ try{vault=name;if(SYNC_URL)pass=await makeToken(name,pw);
+  if(fresh&&SYNC_URL){const r=await call({action:'get'});if(r.data)await restore(JSON.parse(r.data))}
+  if(meta){key=await derive(pw,meta.salt);await open_(meta.check)}
+  else{const salt=crypto.getRandomValues(new Uint8Array(16));key=await derive(pw,salt);meta={salt,check:await seal(enc.encode('ok'))};await req(store('meta','readwrite').put(meta,1));navigator.storage?.persist?.()}
+ }catch(e){key=null;return say(e.message==='denied'?'Wrong vault name or passphrase.':fresh&&SYNC_URL?'Could not open. Check the internet, name and passphrase.':'That did not open the vault. Check the passphrase.')}
+ finally{$('go').disabled=false}
+ try{localStorage.setItem('vaultName',name)}catch{}
+ $('pw').value=$('pw2').value='';say('');$('lock').hidden=true;$('app').hidden=$('menuBtn').hidden=false;bump();await load();sync()};
 $('pw').onkeydown=$('pw2').onkeydown=e=>{if(e.key==='Enter')$('go').click()};
 async function load(){const all=await req(store('docs').getAll());docs=[];
  for(const d of all)docs.push({...d,info:JSON.parse(dec.decode(await open_(d.info)))});render()}
@@ -121,12 +122,9 @@ $('share').onclick=async()=>{if(!navigator.canShare?.({files}))return say('This 
  try{await navigator.share({files})}catch(e){if(e.name!=='AbortError')say('Sharing failed. Use Download.')}};
 $('down').onclick=async()=>{for(const f of files){const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();await new Promise(r=>setTimeout(r,500))}say('Downloaded. These copies are not encrypted.')};
 $('del').onclick=async()=>{if($('del').textContent==='Delete')return $('del').textContent='Tap again to delete';
- const id=chosen[0].id,gone=await deleted();await req(store('meta','readwrite').put([...gone,id],2));await req(store('docs','readwrite').delete(id));$('view').close();await load();say('Deleted. Sync to remove it from other phones.')};
+ const id=chosen[0].id,gone=await deleted();await req(store('meta','readwrite').put([...gone,id],2));await req(store('docs','readwrite').delete(id));$('view').close();await load();sync()};
 $('addBtn').onclick=()=>{say('');$('addBox').showModal()};
 $('menuBtn').onclick=()=>{say('');$('menu').showModal()};
-$('driveBtn').onclick=$('driveSetup').onclick=()=>{say('');$('menu').close();$('cid').value=CLIENT_ID;$('drive').showModal()};
-$('cidSave').onclick=()=>{CLIENT_ID=$('cid').value.trim();try{localStorage.setItem('clientId',CLIENT_ID)}catch{}expires=0;setup();say(CLIENT_ID?'Saved.':'Google Drive is off.')};
-$('switch').onclick=()=>{expires=0;say('You will be asked to choose an account next time.')};
 document.querySelectorAll('.close').forEach(b=>b.onclick=()=>b.closest('dialog').close());
 $('pick').onchange=()=>{const v=$('pick').value,o=v==='other';$('name').hidden=!o;$('name').value=o?'':v};
 $('add').onclick=async()=>{const f=$('file').files[0],name=$('name').value.trim();
@@ -135,7 +133,7 @@ $('add').onclick=async()=>{const f=$('file').files[0],name=$('name').value.trim(
  try{const info=await seal(enc.encode(JSON.stringify({name,who:$('who').value.trim(),type:$('type').value,mime:f.type,file:f.name})));
   const file=await seal(await f.arrayBuffer()); // encrypt first: the database closes a transaction during a wait
   await req(store('docs','readwrite').add({id:crypto.randomUUID(),info,file}));
-  $('file').value=$('name').value=$('who').value=$('pick').value='';$('name').hidden=true;$('addBox').close();await load();say('Saved.')}
+  $('file').value=$('name').value=$('who').value=$('pick').value='';$('name').hidden=true;$('addBox').close();await load();say('Saved.');sync()}
  catch(e){say(e.name==='QuotaExceededError'?'Could not save. This device is out of space.':'Could not save ('+e.name+'). Please try again.')}};
 const pack=async b=>({iv:await b64(b.iv),data:await b64(b.data)}), unpack=b=>({iv:un64(b.iv),data:un64(b.data)});
 const deleted=async()=>await req(store('meta').get(2))||[];
@@ -146,29 +144,21 @@ function write(m,items,gone,clear){return new Promise((ok,no)=>{const t=db.trans
  if(clear)d.clear();items.forEach(x=>d.put(x));gone.forEach(id=>d.delete(id));
  t.objectStore('meta').put(m,1);t.objectStore('meta').put(gone,2);t.oncomplete=ok;t.onerror=t.onabort=no})}
 const items=j=>j.docs.map(d=>({id:d.id,info:unpack(d.info),file:unpack(d.file)}));
-async function restore(j){const m={salt:un64(j.salt),check:unpack(j.check)};await write(m,items(j),j.deleted||[],true);meta=m;setup();say('Vault restored. Enter its passphrase.')}
+async function restore(j){const m={salt:un64(j.salt),check:unpack(j.check)};await write(m,items(j),j.deleted||[],true);meta=m;setup()}
 $('backup').onclick=async()=>{const a=document.createElement('a');a.href=URL.createObjectURL(await snapshot());
  a.download=`family-${new Date().toISOString().slice(0,10)}.vault`;a.click()};
-$('restore').onchange=async e=>{try{await restore(JSON.parse(await e.target.files[0].text()))}catch{say('That is not a vault backup file.')}};
+$('restore').onchange=async e=>{try{await restore(JSON.parse(await e.target.files[0].text()));say('Restored. Enter its passphrase.')}catch{say('That is not a vault backup file.')}};
 
-let token,expires=0;
-function signIn(){if(Date.now()<expires)return Promise.resolve();
- return new Promise((ok,no)=>google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:'https://www.googleapis.com/auth/drive.appdata',
-  callback:r=>{if(r.error)return no(r);token=r.access_token;expires=Date.now()+(r.expires_in-60)*1000;ok()},error_callback:no}).requestAccessToken({prompt:'select_account'}))}
-async function api(u,o={}){const r=await fetch(u,{...o,headers:{...o.headers,Authorization:'Bearer '+token}});if(!r.ok)throw Error(r.status);return r}
-const API='https://www.googleapis.com/drive/v3/files',UP='https://www.googleapis.com/upload/drive/v3/files';
-async function remote(){const f=(await(await api(API+"?spaces=appDataFolder&orderBy=createdTime&fields=files(id)&q="+encodeURIComponent("name='family.vault'"))).json()).files[0];
- return f?{id:f.id,json:await(await api(`${API}/${f.id}?alt=media`)).json()}:{}}
-async function upload(id,blob){const r=await api(UP+(id?'/'+id:'')+'?uploadType=resumable',{method:id?'PATCH':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(id?{}:{name:'family.vault',parents:['appDataFolder']})});
- await api(r.headers.get('Location'),{method:'PUT',body:blob})}
-$('sync').onclick=async()=>{if(!CLIENT_ID)return say('First open Google Drive settings and add your client ID.');try{await signIn();say('Syncing… keep this page open.');const {id,json}=await remote();
-  if(json){if(json.salt!==await b64(meta.salt))return say('Drive holds a different vault. On a new phone, use "Get vault from Google Drive" before creating one.');
-   const gone=[...new Set([...await deleted(),...(json.deleted||[])])];await write(meta,items(json),gone,false)}
-  await upload(id,await snapshot());await load();say('Synced with Google Drive.')}
- catch{say('Sync did not finish. Check the internet and Google sign-in, then try again.')}};
-$('pull').onclick=async()=>{try{await signIn();say('Downloading…');const {json}=await remote();
-  if(!json)return say('No vault found in this Google account.');await restore(json)}
- catch{say('Could not get the vault. Check the internet and Google sign-in.')}};
+let syncing=false,again=false;
+async function sync(){if(!SYNC_URL||!key)return;if(syncing){again=true;return}syncing=true;say('Saving to Drive… keep this page open.');
+ try{for(let n=0;;n++){const r=await call({action:'get'});
+   if(r.data){const j=JSON.parse(r.data);if(j.salt!==await b64(meta.salt))throw Error('other');
+    const gone=[...new Set([...await deleted(),...(j.deleted||[])])];await write(meta,items(j),gone,false)}
+   try{await call({action:'put',base:r.id,data:await(await snapshot()).text()});break}catch(e){if(e.message!=='conflict'||n>2)throw e}}
+  await load();say('Synced with Drive.')}
+ catch(e){say(e.message==='denied'?'Drive refused: check the vault name and passphrase.':e.message==='other'?'Drive holds a different vault. Download a backup, then see the README.':'Saved on this device only. Will try again next time.')}
+ finally{syncing=false;if(again){again=false;sync()}}}
+$('sync').onclick=()=>SYNC_URL?sync():say('Drive sync is not set up yet. See the README.');
 const lock=()=>location.reload();
 function bump(){clearTimeout(timer);if(key)timer=setTimeout(lock,3e5)}
 ['click','keydown','touchstart','input'].forEach(n=>addEventListener(n,bump));

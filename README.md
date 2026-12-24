@@ -26,16 +26,14 @@ Tap **Download backup** after adding documents. Keep the `.vault` file in Google
 ## Use another phone
 Open the same link, choose your backup file under **restore**, then enter the passphrase. This works only before a vault exists on that phone. For Google Drive sync, see below.
 
-## Google Drive sync (optional, set up once)
-1. Open https://console.cloud.google.com and create a project.
-2. Enable the **Google Drive API**.
-3. In **Google Auth Platform**, fill in the app name and email, choose **External**, add the scope `drive.appdata`, and publish the app (or add your Google account as a test user).
-4. Under **Clients**, create a **Web application** client. In **Authorized JavaScript origins** add your site, e.g. `https://sunjoy18.github.io` (no repository name, no slash).
-5. In the app, open **Google Drive settings** and paste the client ID (once on each phone).
+## Auto sync to Google Drive (set up once, by one person)
+1. Open https://script.google.com, create a project and paste in `Code.gs`.
+2. Set `VAULT_NAME` to your family's vault name in the script editor (do not commit the real name).
+3. **Deploy > New deployment > Web app**, Execute as **Me**, access **Anyone**. Approve the permission.
+4. Copy the URL ending in `/exec` into `SYNC_URL=''` in `index.html` and commit.
+5. Straight away, open the app on your main phone and unlock with the vault name and passphrase. The first sync claims the vault.
 
-**Use:** tap **Sync with Google Drive** after adding or deleting. On a new phone, tap **Get vault from Google Drive** first. Everyone uses the same family Google account and passphrase.
-
-The Drive copy is encrypted and kept in a hidden app folder, so you will not see it among your files.
+Family members open the same link and enter the **vault name and passphrase** (twice on a new phone). Documents sync when you unlock, add or delete. The whole vault is best kept under about 30 MB with sync (an estimate), so use small files.
 
 ## Important
 - A forgotten passphrase **cannot be recovered**.
